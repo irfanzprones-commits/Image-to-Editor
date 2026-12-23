@@ -6,7 +6,7 @@
 namespace i2e {
 struct Preset { char const* name; Strategy strategy; int colors; };
 inline constexpr Preset kPresets[] = {
-    {"Pixel grid", Strategy::PixelGrid, 64},
+    {"Detailed", Strategy::Greedy, 64},
     {"Balanced", Strategy::Greedy, 32},
     {"Fewest objects", Strategy::Best, 16},
 };

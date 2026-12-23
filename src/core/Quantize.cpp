@@ -3,8 +3,51 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <numeric>
 
 namespace i2e {
+
+namespace {
+std::array<float, 3> lab(Rgb c) {
+    auto lin = [](std::uint8_t v) {
+        float s = v / 255.f;
+        return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+    };
+    float r = lin(c.r), g = lin(c.g), b = lin(c.b);
+    auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.f / 116.f; };
+    float x = f((0.4124f * r + 0.3576f * g + 0.1805f * b) / 0.95047f);
+    float y = f(0.2126f * r + 0.7152f * g + 0.0722f * b);
+    float z = f((0.0193f * r + 0.1192f * g + 0.9505f * b) / 1.08883f);
+    return {116.f * y - 16.f, 500.f * (x - y), 200.f * (y - z)};
+}
+}
+
+float colorDistance(Rgb a, Rgb b) {
+    if (a == b) return 0.f;
+    auto p = lab(a), q = lab(b);
+    return std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
+void mergeSimilarColors(Indexed& img, float tolerance) {
+    if (tolerance <= 0.f || img.palette.size() < 2) return;
+    std::vector<std::size_t> uses(img.palette.size(), 0);
+    for (int c : img.index) if (c >= 0) ++uses[c];
+    std::vector<int> order(img.palette.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return uses[a] > uses[b]; });
+
+    std::vector<Rgb> kept;                 // most common color of each group, unchanged
+    std::vector<int> remap(img.palette.size(), 0);
+    for (int i : order) {
+        int best = -1; float bestD = tolerance;
+        for (int k = 0; k < int(kept.size()); ++k)
+            if (float d = colorDistance(img.palette[i], kept[k]); d <= bestD) { bestD = d; best = k; }
+        if (best < 0) { best = int(kept.size()); kept.push_back(img.palette[i]); }
+        remap[i] = best;
+    }
+    for (int& c : img.index) if (c >= 0) c = remap[c];
+    img.palette = std::move(kept);
+}
 
 Image downscale(Image const& src, int maxDim) {
     int longest = std::max(src.width, src.height);

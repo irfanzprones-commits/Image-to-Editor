@@ -77,31 +77,99 @@ std::vector<std::string> buildObjects(Artwork const& art, PlaceOptions const& o)
     return out;
 }
 
-std::vector<ChannelDef> channelDefs(Artwork const& art, PlaceOptions const& o) {
-    if (o.hsvMode) return {{o.channels.at(0), Rgb{255, 0, 0}}};
-    std::vector<ChannelDef> d;
-    for (std::size_t i = 0; i < art.palette.size(); ++i) d.push_back({o.channels.at(i), art.palette[i]});
-    return d;
-}
-
-std::map<int, Rgb> headerColors(std::string const& header) {
-    std::map<int, Rgb> out;
+namespace {
+using Entry = std::map<std::string, std::string>;   // one kS38 color entry
+std::map<int, Entry> headerEntries(std::string const& header) {
+    std::map<int, Entry> out;
     auto t = split(header, ',');
     for (std::size_t i = 0; i + 1 < t.size(); i += 2) {
         if (t[i] != "kS38") continue;
         for (auto const& entry : split(t[i + 1], '|')) {
             auto kv = split(entry, '_');
-            std::map<std::string, std::string> m;
+            Entry m;
             for (std::size_t j = 0; j + 1 < kv.size(); j += 2) m[kv[j]] = kv[j + 1];
-            if (!m.count("6")) continue;
-            auto v = [&](char const* k) { return std::uint8_t(std::clamp(std::atoi(m[k].c_str()), 0, 255)); };
-            out[std::atoi(m["6"].c_str())] = {v("1"), v("2"), v("3")};
+            if (m.count("6")) out[std::atoi(m["6"].c_str())] = std::move(m);
+        }
+    }
+    return out;
+}
+int intOf(Entry const& e, char const* k) {
+    auto it = e.find(k);
+    return it == e.end() ? 0 : std::atoi(it->second.c_str());
+}
+Rgb colorOf(Entry const& e) {
+    auto v = [&](char const* k) { return std::uint8_t(std::clamp(intOf(e, k), 0, 255)); };
+    return {v("1"), v("2"), v("3")};
+}
+// Fixed RGB, fully opaque: no blending, player color or copied channel.
+bool isStatic(Entry const& e) {
+    auto opacity = e.find("7");
+    bool opaque = opacity == e.end() || std::strtof(opacity->second.c_str(), nullptr) > 0.999f;
+    return opaque && intOf(e, "4") <= 0 && intOf(e, "5") == 0 && intOf(e, "9") == 0;
+}
+}
+
+std::map<int, Rgb> headerColors(std::string const& header) {
+    std::map<int, Rgb> out;
+    for (auto const& [id, e] : headerEntries(header)) out[id] = colorOf(e);
+    return out;
+}
+
+ChannelScan scanChannels(std::string const& level) {
+    ChannelScan scan;
+    std::set<int> animated;       // recolored by triggers: never share these
+    auto take = [&](int c) { if (isCustom(c)) scan.taken.insert(c); };
+    auto animate = [&](int c) { if (isCustom(c)) { take(c); animated.insert(c); } };
+
+    auto parts = split(level, ';');
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        auto p = parse(parts[i]);
+        auto value = [&](char const* k) { auto v = find(p, k); return v ? std::atoi(v->c_str()) : 0; };
+        take(value("21"));
+        take(value("22"));
+        take(value("50"));                      // copied color of a trigger
+        animate(value("23"));                   // color trigger target
+        switch (value("1")) {
+            case 899: if (!find(p, "23")) animate(1); break;          // default target
+            case 1006: if (value("52") != 1) animate(value("51")); break;   // pulse, channel mode
+            case 221: animate(1); break;        // pre-2.0 color 1..4 triggers
+            case 717: animate(2); break;
+            case 718: animate(3); break;
+            case 743: animate(4); break;
+        }
+    }
+
+    auto entries = headerEntries(parts.front());
+    for (auto const& [id, e] : entries) {
+        take(intOf(e, "9"));                    // source of a copying channel
+        if (!(isStatic(e) && colorOf(e) == Rgb{255, 255, 255})) take(id);   // set up by someone
+    }
+    // Share only channels already in use or set up; a blank one may be recolored later.
+    for (auto const& [id, e] : entries)
+        if (isCustom(id) && isStatic(e) && scan.taken.count(id) && !animated.count(id))
+            scan.reusable[id] = colorOf(e);
+    return scan;
+}
+
+std::vector<ChannelDef> usedChannels(std::string const& level) {
+    auto parts = split(level, ';');
+    auto colors = headerColors(parts.front());
+    std::vector<ChannelDef> out;
+    std::set<int> seen;
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        auto p = parse(parts[i]);
+        for (auto k : {"21", "22"}) {
+            auto v = find(p, k);
+            if (!v) continue;
+            int c = std::atoi(v->c_str());
+            if (isCustom(c) && colors.count(c) && seen.insert(c).second) out.push_back({c, colors[c]});
         }
     }
     return out;
 }
 
 std::string buildHeaderWithColors(std::string header, std::vector<ChannelDef> const& defs) {
+    if (defs.empty()) return header;
     std::set<std::string> ids;
     std::string add;
     for (auto const& d : defs) {
@@ -125,23 +193,10 @@ std::string buildHeaderWithColors(std::string header, std::vector<ChannelDef> co
     return header.substr(0, a) + keep + add + header.substr(b);
 }
 
-int customChannelCount(std::string const& level) {
+std::vector<std::string> relocate(std::string const& level, float ox, float oy, int editorLayer,
+                                  std::map<int, int> const& remap) {
+    std::vector<std::string> out;
     auto parts = split(level, ';');
-    auto colors = headerColors(parts.front());
-    std::set<int> used;
-    for (std::size_t i = 1; i < parts.size(); ++i) {
-        auto p = parse(parts[i]);
-        for (auto k : {"21", "22"})
-            if (auto v = find(p, k)) if (int c = std::atoi(v->c_str()); isCustom(c) && colors.count(c)) used.insert(c);
-    }
-    return int(used.size());
-}
-
-Relocated relocate(std::string const& level, float ox, float oy, int editorLayer,
-                   std::vector<int> const& freeChannels) {
-    Relocated out;
-    auto parts = split(level, ';');
-    auto colors = headerColors(parts.front());
     std::vector<Props> objs;
     float minX = 1e12f, minY = 1e12f;
     for (std::size_t i = 1; i < parts.size(); ++i) {
@@ -152,28 +207,18 @@ Relocated relocate(std::string const& level, float ox, float oy, int editorLayer
         minY = std::min(minY, std::strtof(y->c_str(), nullptr));
         objs.push_back(std::move(p));
     }
-    std::map<int, int> remap;
     for (auto& p : objs) {
         *find(p, "2") = num(std::strtof(find(p, "2")->c_str(), nullptr) - minX + ox);
         *find(p, "3") = num(std::strtof(find(p, "3")->c_str(), nullptr) - minY + oy);
-        for (auto k : {"21", "22"}) {
-            auto v = find(p, k);
-            if (!v) continue;
-            int c = std::atoi(v->c_str());
-            if (!isCustom(c) || !colors.count(c)) continue;
-            if (!remap.count(c)) {
-                if (remap.size() >= freeChannels.size()) continue;
-                int to = freeChannels[remap.size()];
-                remap[c] = to;
-                out.colors.push_back({to, colors[c]});
-            }
-            *v = std::to_string(remap[c]);
-        }
+        for (auto k : {"21", "22"})
+            if (auto v = find(p, k))
+                if (auto it = remap.find(std::atoi(v->c_str())); it != remap.end())
+                    *v = std::to_string(it->second);
         if (auto l = find(p, "20")) *l = std::to_string(editorLayer);
         else p.emplace_back("20", std::to_string(editorLayer));
         std::string s;
         for (auto const& [k, v] : p) s += (s.empty() ? "" : ",") + k + "," + v;
-        out.objects.push_back(std::move(s));
+        out.push_back(std::move(s));
     }
     return out;
 }

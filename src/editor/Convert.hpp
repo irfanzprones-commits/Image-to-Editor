@@ -12,5 +12,6 @@ struct Job {
     ConvertDone done;            // touched only on the main thread
 };
 // Call from the main thread. `done` runs on the main thread unless cancelled.
-std::shared_ptr<Job> startConversion(ImportSettings settings, int maxSpanCells, ConvertDone done);
+std::shared_ptr<Job> startConversion(ImportSettings settings, int maxSpanCells, float colorTolerance,
+                                     ConvertDone done);
 }

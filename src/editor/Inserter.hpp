@@ -2,14 +2,15 @@
 #include <Geode/Geode.hpp>
 #include <Geode/ui/Popup.hpp>
 #include "Settings.hpp"
-#include "../core/LevelString.hpp"
+#include "../core/Channels.hpp"
 #include <vector>
 
 namespace i2e {
-std::vector<int> findFreeChannels(LevelEditorLayer* layer, int first, int count);
-PlaceOptions placeOptions(EditorUI* ui, Artwork const& art, ImportSettings const& s);
+struct Placement { PlaceOptions options; ArtChannels colors; };
+// Where the artwork goes and which channels it uses. Fails only if no channel is free.
+geode::Result<Placement> planPlacement(EditorUI* ui, Artwork const& art, ImportSettings const& s);
 
-// Both check the object budget, set color channels, then insert over several frames.
+// Both set up any new color channels, then insert over several frames.
 geode::Result<> placeArtwork(EditorUI* ui, Artwork const& art, ImportSettings const& s);
 geode::Result<> placeLevelString(EditorUI* ui, std::string const& levelString);
 

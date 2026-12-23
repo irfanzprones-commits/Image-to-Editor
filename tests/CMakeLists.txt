@@ -11,7 +11,8 @@ FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_
 FetchContent_MakeAvailable(webp stb)
 set(SRC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 add_executable(core_test core_test.cpp ${SRC}/core/Quantize.cpp ${SRC}/core/Merge.cpp
-    ${SRC}/core/Formats.cpp ${SRC}/core/LevelString.cpp ${SRC}/codec/ImageCodec.cpp)
+    ${SRC}/core/Formats.cpp ${SRC}/core/LevelString.cpp ${SRC}/core/Channels.cpp
+    ${SRC}/codec/ImageCodec.cpp)
 target_include_directories(core_test PRIVATE ${stb_SOURCE_DIR} ${webp_SOURCE_DIR}/src)
 target_link_libraries(core_test PRIVATE webpdecoder)
 enable_testing()

@@ -1,5 +1,6 @@
 // Core tests and the benchmark behind the comparison table. No Geode needed.
 #include "../src/codec/ImageCodec.hpp"
+#include "../src/core/Channels.hpp"
 #include "../src/core/Formats.hpp"
 #include "../src/core/LevelString.hpp"
 #include "../src/core/Merge.hpp"
@@ -102,12 +103,90 @@ int main(int argc, char** argv) {
     PlaceOptions o; o.channels = {500}; o.originX = 300; o.originY = 90;
     auto objs = buildObjects(art, o);
     CHECK(objs.size() == art.rects.size());
-    std::string level = buildHeaderWithColors("kS38,1_40_2_125_3_255_6_1000_7_1|,kA13,0", channelDefs(art, o));
+    std::string level = buildHeaderWithColors("kS38,1_40_2_125_3_255_6_1000_7_1|,kA13,0", {{500, {255, 0, 0}}});
     for (auto const& s : objs) level += ";" + s;
     CHECK(headerColors(level.substr(0, level.find(';'))).count(500) == 1);
-    CHECK(customChannelCount(level) == 1);
-    auto moved = relocate(level, 0, 0, 2, {700});
-    CHECK(moved.objects.size() == objs.size() && moved.colors.size() == 1 && moved.colors[0].id == 700);
+    auto used = usedChannels(level);
+    CHECK(used.size() == 1 && used[0].id == 500);
+    auto moved = relocate(level, 0, 0, 2, {{500, 700}});
+    CHECK(moved.size() == objs.size() && moved[0].find(",21,700,") != std::string::npos);
+
+    // Near-identical shades: grouped within tolerance, never chained.
+    {
+        Indexed in{5, 1, {{100, 100, 100}, {101, 100, 100}, {104, 104, 104}, {108, 108, 108}, {200, 0, 0}},
+                   {0, 1, 2, 3, 4}};
+        auto exactCopy = in;
+        mergeSimilarColors(exactCopy, 0.f);
+        CHECK(exactCopy.palette == in.palette && exactCopy.index == in.index);
+        auto grouped = in;
+        mergeSimilarColors(grouped, 2.f);
+        CHECK(grouped.palette.size() < in.palette.size() && grouped.index[0] == grouped.index[1]);
+        for (int i = 0; i < 5; ++i)
+            CHECK(colorDistance(in.palette[in.index[i]], grouped.palette[grouped.index[i]]) <= 2.f);
+        auto q2 = quantize(gradient, 256, 128);
+        auto g2 = q2;
+        mergeSimilarColors(g2, 2.f);
+        for (std::size_t i = 0; i < q2.index.size(); ++i)
+            CHECK(colorDistance(q2.palette[q2.index[i]], g2.palette[g2.index[i]]) <= 2.f);
+        CHECK(exact(g2, merge(g2, Strategy::Greedy, 32)));
+        std::printf("color grouping: gradient %zu -> %zu colors\n", q2.palette.size(), g2.palette.size());
+    }
+
+    // Channel scan and reuse.
+    {
+        auto entry = [](int id, int r, int g, int b, char const* extra = "") {
+            return "1_" + std::to_string(r) + "_2_" + std::to_string(g) + "_3_" + std::to_string(b)
+                 + "_6_" + std::to_string(id) + extra + "|";
+        };
+        std::string lv = "kS38," + entry(1000, 1, 2, 3) + entry(1, 10, 20, 30)   // 1: set up, static
+            + entry(2, 255, 0, 0)                      // 2: red but recolored by a trigger
+            + entry(3, 0, 255, 0, "_5_1")              // 3: blending
+            + entry(4, 0, 0, 255, "_7_0.5")            // 4: faded
+            + entry(5, 255, 255, 255, "_9_6")          // 5: copies 6
+            + entry(7, 255, 255, 255)                  // 7: blank
+            + entry(8, 9, 9, 9, "_4_1")                // 8: player color
+            + ",kA13,0;1,899,2,0,3,0,23,2;1,1006,2,0,3,0,51,9,52,0;1,1006,2,0,3,0,51,10,52,1;"
+              "1,899,2,0,3,0,23,11,50,12;1,211,2,0,3,0,21,13,22,14;1,221,2,0,3,0;";
+        auto scan = scanChannels(lv);
+        for (int id : {1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14}) CHECK(scan.taken.count(id));
+        CHECK(!scan.taken.count(7) && !scan.taken.count(10) && !scan.taken.count(1000));
+        CHECK(scan.reusable.empty());                 // even 1: the legacy trigger recolors it
+        auto noLegacy = scanChannels(lv.substr(0, lv.find("1,221")));
+        CHECK(noLegacy.reusable.count(1));
+
+        auto plan = planChannels({{10, 20, 30}, {90, 90, 90}, {90, 90, 90}, {91, 90, 90}}, noLegacy, 500, 2.f);
+        CHECK(plan.ids == (std::vector<int>{1, 500, 500, 500}));
+        CHECK(plan.reused == 1 && plan.create.size() == 1 && plan.missing == 0);
+
+        // Wraps to 1 after 999; reports missing only when everything is taken.
+        ChannelScan full;
+        for (int id = 1; id <= 999; ++id) if (id != 3) full.taken.insert(id);
+        auto last = planChannels({{1, 2, 3}, {200, 200, 200}}, full, 500, 2.f);
+        CHECK(last.ids == (std::vector<int>{3, 0}) && last.missing == 1);
+
+        // Per-color mode, then reusing the same channels on a second import.
+        Artwork pic{2, 1, {{10, 200, 30}, {200, 10, 30}, {7, 7, 7}}, {{0, 0, 1, 1, 0, 0}, {1, 0, 1, 1, 1, 0}}};
+        auto first = assignChannels(pic, {}, false, 500, 2.f);
+        CHECK(first.ok && !first.hsv && first.create.size() == 2);   // unused color 2 costs nothing
+        auto again = buildHeaderWithColors("kS38,,kA13,0", first.create);
+        PlaceOptions po; po.hsvMode = false; po.channels = first.channels;
+        for (auto const& s : buildObjects(pic, po)) again += ";" + s;
+        auto second = assignChannels(pic, scanChannels(again), false, 500, 2.f);
+        CHECK(second.ok && second.create.empty() && second.reused == 2 && second.channels == first.channels);
+        auto hsv1 = assignChannels(pic, {}, true, 500, 2.f);
+        auto hsvLevel = buildHeaderWithColors("kS38,,kA13,0", hsv1.create) + ";1,211,2,0,3,0,21,500";
+        auto hsv2 = assignChannels(pic, scanChannels(hsvLevel), true, 500, 2.f);
+        CHECK(hsv2.create.empty() && hsv2.channels == std::vector<int>{500});
+
+        // Not enough room for per-color: falls back to HSV. No room at all: fails.
+        auto tight = assignChannels(pic, full, false, 500, 2.f);
+        CHECK(tight.ok && tight.hsv && tight.fellBack && tight.needed == 2 && tight.available == 1);
+        CHECK(tight.channels == std::vector<int>{3});
+        full.taken.insert(3);
+        CHECK(!assignChannels(pic, full, true, 500, 2.f).ok);
+        CHECK(!assignChannels(pic, full, false, 500, 2.f).ok);
+        std::printf("channel allocation: ok\n");
+    }
 
     // Draw order must depend on Z order alone, never on insertion order.
     {

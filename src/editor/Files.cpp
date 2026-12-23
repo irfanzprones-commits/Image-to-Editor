@@ -72,14 +72,13 @@ Result<std::string> exportLevelString(EditorUI* ui, Artwork const* art, ImportSe
             objects.push_back(std::string(obj->getSaveString(layer)));
     } else {
         if (!art) return Err("Convert an image or select objects first");
-        auto o = placeOptions(ui, *art, s);
-        if (o.channels.size() < (s.hsv ? 1u : art->palette.size()))
-            return Err("Not enough free color channels");
+        GEODE_UNWRAP_INTO(auto p, planPlacement(ui, *art, s));
+        auto o = p.options;
         o.originX = 300.f;
         o.originY = 0.f;
         o.editorLayer = 0;
         objects = buildObjects(*art, o);
-        header = buildHeaderWithColors(header, channelDefs(*art, o));
+        header = buildHeaderWithColors(header, p.colors.create);
     }
     for (auto const& obj : objects) header += ";" + obj;
     return Ok(header + ";");

@@ -1,6 +1,7 @@
 #include "ImportPopup.hpp"
 #include "../editor/Files.hpp"
 #include "../editor/Inserter.hpp"
+#include "../core/Formats.hpp"
 #include <Geode/utils/string.hpp>
 
 using namespace geode::prelude;
@@ -89,7 +90,7 @@ bool ImportPopup::init(EditorUI* ui) {
     m_offY = addInput("Offset Y", 190.f, 122.f, fmt::format("{}", m_s.offsetY), CommonFilter::Float);
     m_alpha = addInput("Alpha cut", 305.f, 122.f, std::to_string(m_s.alpha), CommonFilter::Uint);
 
-    addButton("Color mode", 75.f, 94.f, [this] { m_s.hsv = !m_s.hsv; refresh(); });
+    addButton("Color mode", 75.f, 94.f, [this] { m_s.hsv = !m_s.hsv; refresh(); showSummary(); });
     m_modeText = text(94.f, 0.6f);
     addButton("Convert", 130.f, 46.f, [this] { convert(); });
     addButton("Place", 250.f, 46.f, [this] { place(); });
@@ -121,7 +122,22 @@ void ImportPopup::refresh() {
     m_modeText->setString(m_s.hsv ? "1 channel + HSV" : "1 channel per color");
 }
 
-void ImportPopup::status(std::string const& text) { m_status->setString(text.c_str()); }
+void ImportPopup::status(std::string const& text) {
+    m_status->setString(text.c_str());
+    m_status->limitLabelWidth(360.f, 0.65f, 0.2f);
+}
+
+void ImportPopup::showSummary() {
+    if (!m_art) return;
+    auto image = rasterize(*m_art);
+    std::size_t pixels = 0;
+    for (std::size_t i = 3; i < image.rgba.size(); i += 4) pixels += image.rgba[i] != 0;
+    auto channels = m_s.hsv || m_art->palette.size() == 1
+        ? std::string("1 color channel")
+        : fmt::format("up to {} color channels", m_art->palette.size());
+    status(fmt::format("{}x{}: {} px -> {} objects, {}", m_art->width, m_art->height,
+                       pixels, m_art->rects.size(), channels));
+}
 
 void ImportPopup::chooseFile() {
     file::FilePickOptions options{
@@ -155,13 +171,14 @@ void ImportPopup::convert() {
     status("Converting...");
     auto span = float(Mod::get()->getSettingValue<double>("max-object-span"));
     int cells = std::max(1, int(span / m_s.cell));
-    m_job = startConversion(m_s, cells, [weak = WeakRef(this)](std::string error, std::shared_ptr<Artwork> art) {
+    auto tolerance = float(Mod::get()->getSettingValue<double>("color-tolerance"));
+    m_job = startConversion(m_s, cells, tolerance,
+                            [weak = WeakRef(this)](std::string error, std::shared_ptr<Artwork> art) {
         auto self = weak.lock();
         if (!self) return;
         if (!error.empty()) return self->status(error);
         self->m_art = std::move(art);
-        self->status(fmt::format("{}x{} px, {} objects", self->m_art->width,
-                                 self->m_art->height, self->m_art->rects.size()));
+        self->showSummary();
     });
 }
 

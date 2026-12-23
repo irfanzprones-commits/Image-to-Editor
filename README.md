@@ -6,7 +6,7 @@ By **irfannazril@AI**. Windows 64-bit, Geometry Dash 2.2091, Geode 6.1.0 or newe
 
 ## Features
 - Opens PNG, JPG, BMP, WebP (still) and GIF (first frame).
-- Color quantization, transparency culling and four merge strategies.
+- Color quantization, transparency culling and greedy rectangle merging in every preset.
 - Converts on a background thread; places objects over several frames with a progress window.
 - One undo step removes a whole import.
 - Exports GMD, GMD2, I2EB blueprint, SVG and PNG. Re-imports all of them.
@@ -20,11 +20,18 @@ By **irfannazril@AI**. Windows 64-bit, Geometry Dash 2.2091, Geode 6.1.0 or newe
 ## Presets
 | Preset | Method | Colors |
 |---|---|---|
-| Pixel grid | one object per pixel | 64 |
+| Detailed | greedy rectangles | 64 |
 | Balanced | greedy rectangles | 32 |
 | Fewest objects | best of greedy and layered overlap | 16 |
 
+## Color channels
+- **1 channel + HSV** (default): every object uses one pure red channel and its own HSV shift.
+- **1 channel per color:** colors share channels that already match in the level. If the free channels are not enough, the import uses HSV instead and says so.
+- Channels that a trigger recolors, or that blend, fade or copy another color, are never shared.
+- A shared channel is shared for real: recoloring it also recolors the imported art.
+
 ## Limits
+- There is no object cap. Very large imports can lag or exceed what the game handles; lower "Max pixels" or colors if so.
 - Undo removes the objects but keeps the color channels the import set up.
 - SVG import reads only files written by this mod.
 - GMD export uses the selected objects if there are any, otherwise the last conversion.

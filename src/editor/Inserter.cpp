@@ -1,7 +1,6 @@
 #include "Inserter.hpp"
 #include <chrono>
 #include <cmath>
-#include <set>
 
 using namespace geode::prelude;
 
@@ -28,18 +27,10 @@ void applyChannels(LevelEditorLayer* layer, std::vector<ChannelDef> const& defs)
     layer->updateLevelColors();
 }
 
-int budgetLeft(LevelEditorLayer* layer) {
-    auto budget = int(Mod::get()->getSettingValue<int64_t>("object-budget"));
-    return budget - int(layer->m_objects->count());
-}
-
 Result<> startInsert(EditorUI* ui, std::vector<std::string> objects, std::vector<ChannelDef> const& colors) {
     if (InsertOverlay::busy()) return Err("An import is already running");
     auto layer = ui->m_editorLayer;
     if (objects.empty()) return Err("No objects to place");
-    if (int(objects.size()) > budgetLeft(layer))
-        return Err("{} objects would exceed your object budget (room for {})",
-                   objects.size(), std::max(0, budgetLeft(layer)));
     applyChannels(layer, colors);
     ui->deselectAll();
     InsertOverlay::create(ui, std::move(objects))->show();
@@ -52,29 +43,11 @@ cocos2d::CCPoint viewOrigin(EditorUI* ui) {
 }
 
 float snap(float v) { return std::floor(v / tune::kSnapUnits) * tune::kSnapUnits; }
+
+int firstChannel() { return int(Mod::get()->getSettingValue<int64_t>("first-color-channel")); }
 }
 
-std::vector<int> findFreeChannels(LevelEditorLayer* layer, int first, int count) {
-    std::set<int> used;
-    for (auto obj : CCArrayExt<GameObject*>(layer->m_objects)) {
-        if (obj->m_baseColor) used.insert(obj->m_baseColor->m_colorID);
-        if (obj->m_detailColor) used.insert(obj->m_detailColor->m_colorID);
-    }
-    auto em = levelColors(layer);
-    std::vector<int> out;
-    for (int id = std::max(1, first); id <= 999 && int(out.size()) < count; ++id) {
-        if (used.count(id)) continue;
-        if (em->colorExists(id)) {          // a non-white channel was set up by the user
-            auto a = em->getColorAction(id);
-            if (a && (a->m_fromColor.r != 255 || a->m_fromColor.g != 255 || a->m_fromColor.b != 255))
-                continue;
-        }
-        out.push_back(id);
-    }
-    return out;
-}
-
-PlaceOptions placeOptions(EditorUI* ui, Artwork const& art, ImportSettings const& s) {
+Result<Placement> planPlacement(EditorUI* ui, Artwork const& art, ImportSettings const& s) {
     auto layer = ui->m_editorLayer;
     PlaceOptions o;
     o.objectId = int(Mod::get()->getSettingValue<int64_t>("base-object-id"));
@@ -82,34 +55,53 @@ PlaceOptions placeOptions(EditorUI* ui, Artwork const& art, ImportSettings const
         if (probe->getContentSize().width > 0) o.objectSize = probe->getContentSize().width;
     o.cell = s.cell;
     o.bleed = float(Mod::get()->getSettingValue<double>("seam-bleed"));
-    o.hsvMode = s.hsv;
     o.editorLayer = std::max<int>(0, layer->m_currentLayer);
     auto center = viewOrigin(ui);
     o.originX = snap(center.x - art.width * s.cell / 2.f + s.offsetX * 30.f) + tune::kNudgeX;
     o.originY = snap(center.y - tune::kGroundOffsetY - art.height * s.cell / 2.f + s.offsetY * 30.f)
               + tune::kNudgeY;
-    o.channels = findFreeChannels(layer, int(Mod::get()->getSettingValue<int64_t>("first-color-channel")),
-                                  s.hsv ? 1 : int(art.palette.size()));
-    return o;
+
+    auto colors = assignChannels(art, scanChannels(layer->getLevelString()), s.hsv,
+                                 firstChannel(),
+                                 float(Mod::get()->getSettingValue<double>("color-tolerance")));
+    if (!colors.ok)
+        return Err("All color channels 1-999 are in use. Free one and try again");
+    o.hsvMode = colors.hsv;
+    o.channels = colors.channels;
+    return Ok(Placement{std::move(o), std::move(colors)});
 }
 
 Result<> placeArtwork(EditorUI* ui, Artwork const& art, ImportSettings const& s) {
-    auto o = placeOptions(ui, art, s);
-    if (o.channels.size() < (s.hsv ? 1u : art.palette.size()))
-        return Err("Not enough free color channels. Lower the first channel setting or use HSV mode");
-    return startInsert(ui, buildObjects(art, o), channelDefs(art, o));
+    GEODE_UNWRAP_INTO(auto p, planPlacement(ui, art, s));
+    GEODE_UNWRAP(startInsert(ui, buildObjects(art, p.options), p.colors.create));
+    if (p.colors.fellBack)
+        Notification::create(
+            fmt::format("{} new color channels needed, {} free: used 1 channel + HSV",
+                        p.colors.needed, p.colors.available),
+            NotificationIcon::Warning, 4.f)->show();
+    else
+        Notification::create(fmt::format("Color channels: {} new, {} reused",
+                                         p.colors.create.size(), p.colors.reused))->show();
+    return Ok();
 }
 
 Result<> placeLevelString(EditorUI* ui, std::string const& level) {
     auto layer = ui->m_editorLayer;
-    int need = customChannelCount(level);
-    auto free = findFreeChannels(layer, int(Mod::get()->getSettingValue<int64_t>("first-color-channel")), need);
-    if (int(free.size()) < need) return Err("Not enough free color channels for this file");
+    auto source = usedChannels(level);
+    std::vector<Rgb> wanted;
+    for (auto const& d : source) wanted.push_back(d.color);
+    // Exact matches only: an imported file keeps its colors as they are.
+    auto plan = planChannels(wanted, scanChannels(layer->getLevelString()), firstChannel(), 0.f);
+    if (plan.missing)
+        return Err("Color channels 1-999 are full: {} colors in this file have no free channel",
+                   plan.missing);
+    std::map<int, int> remap;
+    for (std::size_t i = 0; i < source.size(); ++i) remap[source[i].id] = plan.ids[i];
     auto center = viewOrigin(ui);
     auto moved = relocate(level, snap(center.x) + 15.f + tune::kNudgeX,
                           snap(center.y - tune::kGroundOffsetY) + 15.f + tune::kNudgeY,
-                          std::max<int>(0, layer->m_currentLayer), free);
-    return startInsert(ui, std::move(moved.objects), moved.colors);
+                          std::max<int>(0, layer->m_currentLayer), remap);
+    return startInsert(ui, std::move(moved), plan.create);
 }
 
 InsertOverlay* InsertOverlay::create(EditorUI* ui, std::vector<std::string> objects) {
@@ -147,7 +139,8 @@ void InsertOverlay::update(float) {
         for (auto end = std::min(m_next + kChunk, m_objects.size()); m_next < end; ++m_next)
             chunk += m_objects[m_next] + ";";
         // noUndo = true: one combined undo entry is added in finish().
-        if (auto made = layer->createObjectsFromString(chunk, true, false))
+        // noLimit = true: place everything, whatever the level's object count.
+        if (auto made = layer->createObjectsFromString(chunk, true, true))
             m_created->addObjectsFromArray(made);
         if (clock::now() - start >= budget) break;
     }
@@ -163,8 +156,12 @@ void InsertOverlay::finish() {
     }
     m_ui->updateButtons();
     m_ui->updateObjectInfoLabel();
-    Notification::create(fmt::format("Placed {} objects", m_created->count()),
-                         NotificationIcon::Success)->show();
+    if (m_created->count() < m_objects.size())
+        Notification::create(fmt::format("Placed only {} of {} objects", m_created->count(),
+                                         m_objects.size()), NotificationIcon::Warning, 4.f)->show();
+    else
+        Notification::create(fmt::format("Placed {} objects", m_created->count()),
+                             NotificationIcon::Success)->show();
     s_busy = false;
     Popup::onClose(nullptr);
 }

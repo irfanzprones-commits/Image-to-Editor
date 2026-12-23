@@ -22,6 +22,7 @@ private:
     void readInputs();
     void refresh();
     void status(std::string const& text);
+    void showSummary();   // pixel, object and channel counts of the last conversion
     void chooseFile();
     void convert();
     void place();

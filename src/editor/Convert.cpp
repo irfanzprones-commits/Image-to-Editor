@@ -7,12 +7,12 @@
 using namespace geode::prelude;
 
 namespace i2e {
-std::shared_ptr<Job> startConversion(ImportSettings s, int maxSpan, ConvertDone done) {
+std::shared_ptr<Job> startConversion(ImportSettings s, int maxSpan, float tolerance, ConvertDone done) {
     auto job = std::make_shared<Job>();
     job->done = std::move(done);
     // Detached on purpose: joining a thread while the game unloads can deadlock.
     // The worker never touches Cocos, the Mod object's settings or any node.
-    std::thread([job, s = std::move(s), maxSpan]() mutable {
+    std::thread([job, s = std::move(s), maxSpan, tolerance]() mutable {
         std::string error;
         std::shared_ptr<Artwork> art;
         try {
@@ -23,6 +23,7 @@ std::shared_ptr<Job> startConversion(ImportSettings s, int maxSpan, ConvertDone 
                 if (!decoded.error.empty()) error = decoded.error;
                 else if (!job->cancel) {
                     auto indexed = quantize(downscale(decoded.image, s.maxSize), s.colors, s.alpha);
+                    mergeSimilarColors(indexed, tolerance);
                     art = std::make_shared<Artwork>(
                         merge(indexed, kPresets[s.preset].strategy, maxSpan, &job->cancel));
                     if (art->rects.empty()) error = "Nothing to place: every pixel was culled";

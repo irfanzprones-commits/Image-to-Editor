@@ -2,6 +2,7 @@
 #include "Tuning.hpp"
 #include "Types.hpp"
 #include <map>
+#include <set>
 #include <string>
 
 namespace i2e {
@@ -25,17 +26,25 @@ struct PlaceOptions {
 
 Hsv hsvFromRed(Rgb c);           // HSV adjustment that turns pure red into c
 std::vector<std::string> buildObjects(Artwork const& art, PlaceOptions const& opt);
-std::vector<ChannelDef> channelDefs(Artwork const& art, PlaceOptions const& opt);
 
 inline int zOrderFor(int layer, PlaceOptions const& o) { return o.zBase + layer * o.zStep; }
 
 // Level string = "header;obj;obj;..."
 std::string buildHeaderWithColors(std::string header, std::vector<ChannelDef> const& defs);
 std::map<int, Rgb> headerColors(std::string const& header);
-struct Relocated { std::vector<std::string> objects; std::vector<ChannelDef> colors; };
+
+// Custom channels are 1..999; every id from 1000 up belongs to the game (BG,
+// ground, line, object, 3DL, player colors and so on).
+inline constexpr int kLastChannel = 999;
+struct ChannelScan {
+    std::set<int> taken;          // must not be overwritten
+    std::map<int, Rgb> reusable;  // static solid channels that new objects may share
+};
+ChannelScan scanChannels(std::string const& levelString);
+// Custom channels the objects use, with their colors, in order of first use.
+std::vector<ChannelDef> usedChannels(std::string const& levelString);
 // Moves objects so their lower-left anchor lands on (originX, originY) and
-// remaps custom color channels onto freeChannels.
-Relocated relocate(std::string const& levelString, float originX, float originY,
-                   int editorLayer, std::vector<int> const& freeChannels);
-int customChannelCount(std::string const& levelString);
+// renumbers color channels listed in `remap` (old id -> new id).
+std::vector<std::string> relocate(std::string const& levelString, float originX, float originY,
+                                  int editorLayer, std::map<int, int> const& remap);
 }
