@@ -1,0 +1,74 @@
+{
+    "geode": "6.1.0",
+    "gd": {
+        "win": "2.2091"
+    },
+    "id": "irfannazril.image-to-editor",
+    "name": "Image to Editor",
+    "version": "v1.0.0",
+    "developer": "irfannazril@AI",
+    "description": "Turn images into editor objects with as few objects as possible.",
+    "tags": ["editor", "utility"],
+    "dependencies": {
+        "geode.node-ids": ">=1.25.1",
+        "alphalaneous.editortab_api": ">=3.0.3",
+        "cvolton.level-id-api": ">=2.1.0"
+    },
+    "settings": {
+        "default-cell-size": {
+            "name": "Default units per pixel",
+            "description": "30 units is one editor block.",
+            "type": "float",
+            "default": 7.5,
+            "min": 1,
+            "max": 30
+        },
+        "object-budget": {
+            "name": "Object budget",
+            "description": "An import that would pass this level total is refused.",
+            "type": "int",
+            "default": 40000,
+            "min": 100,
+            "max": 1000000
+        },
+        "base-object-id": {
+            "name": "Base object ID",
+            "description": "A flat, colorable square.",
+            "type": "int",
+            "default": 211,
+            "min": 1,
+            "max": 10000
+        },
+        "first-color-channel": {
+            "name": "First color channel",
+            "description": "Free channels are searched from here upwards.",
+            "type": "int",
+            "default": 500,
+            "min": 1,
+            "max": 999
+        },
+        "max-object-span": {
+            "name": "Largest object side (units)",
+            "description": "Lower this if large objects vanish near screen edges.",
+            "type": "float",
+            "default": 240,
+            "min": 30,
+            "max": 3000
+        },
+        "seam-bleed": {
+            "name": "Seam bleed (units)",
+            "description": "Grows each object slightly to hide hairline gaps.",
+            "type": "float",
+            "default": 0,
+            "min": 0,
+            "max": 1
+        },
+        "insert-budget-ms": {
+            "name": "Insert time per frame (ms)",
+            "type": "int",
+            "default": 8,
+            "min": 1,
+            "max": 50
+        }
+    }
+}
