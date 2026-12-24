@@ -144,6 +144,11 @@ void ImportPopup::chooseFile() {
         std::nullopt,
         {{"Images and artwork", {"*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.webp",
                                  "*.gmd", "*.gmd2", "*.i2eb", "*.svg"}}}};
+#ifdef GEODE_IS_IOS
+    // Geode's iOS picker reads "*.png" as a literal extension, which greys out
+    // real files. With no filter it allows any file; the content is checked on load.
+    options.filters.clear();
+#endif
     m_pick.spawn(file::pick(file::PickMode::OpenFile, options), [this](file::PickResult res) {
         if (res.isErr()) return alert("The file dialog failed to open");
         auto picked = res.unwrap();

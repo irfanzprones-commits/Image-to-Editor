@@ -3,11 +3,8 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(ImageToEditor VERSION 1.1.0 LANGUAGES C CXX)
+project(ImageToEditor VERSION 1.2.0 LANGUAGES C CXX)
 
-if (NOT WIN32)
-    message(FATAL_ERROR "Image to Editor supports Windows x64 only")
-endif()
 if (NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "Define the GEODE_SDK environment variable")
 endif()

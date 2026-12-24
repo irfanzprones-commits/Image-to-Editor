@@ -2,7 +2,7 @@
 
 Turn an image into objects inside the Geometry Dash level editor, using as few objects as possible.
 
-By **irfannazril@AI**. Windows 64-bit, Geometry Dash 2.2091, Geode 6.1.0 or newer.
+By **irfannazril@AI**. Windows, macOS, Android (32 and 64-bit) and iOS. Geometry Dash 2.2091, Geode 6.1.0 or newer.
 
 ## Features
 - Opens PNG, JPG, BMP, WebP (still) and GIF (first frame).
@@ -41,13 +41,16 @@ By **irfannazril@AI**. Windows 64-bit, Geometry Dash 2.2091, Geode 6.1.0 or newe
 Node IDs 1.25.1+, Editor Tab API 3.0.3+, Editor Level ID API 2.1.0+.
 
 ## Build
-Install Visual Studio 2022 (Desktop development with C++), CMake and the Geode CLI, then:
+GitHub Actions builds every platform and combines them into one `.geode` file (the **Image to Editor** artifact).
 
-```
-geode sdk install
-geode sdk install-binaries
-geode build
-```
+To build locally, install CMake, the Geode CLI and your platform's compiler, then run `geode sdk install` and:
+
+| Target | Needs | Commands |
+|---|---|---|
+| Windows | Visual Studio 2022 (Desktop development with C++) | `geode sdk install-binaries`, `geode build` |
+| macOS | Xcode command line tools | `geode sdk install-binaries`, `geode build` |
+| Android | Android NDK | `geode sdk install-binaries -p android64`, `geode build -p android64` (or `android32`) |
+| iOS | macOS with Xcode | `geode sdk install-binaries -p ios`, `geode build -p ios` |
 
 Core tests (any platform):
 

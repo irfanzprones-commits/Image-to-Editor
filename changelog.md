@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.0
+- Added macOS, Android (32 and 64-bit) and iOS builds.
+- iOS: the file picker no longer filters out supported files.
+
 ## v1.1.0
 - Removed the object budget: Place inserts every converted object.
 - Every preset merges same-color pixels into rectangles. "Pixel grid" is now "Detailed".

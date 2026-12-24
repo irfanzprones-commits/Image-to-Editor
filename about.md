@@ -9,4 +9,4 @@ Pick a picture, get editor objects.
 
 Press **IMG** on the Blocks, Spikes or Triggers tab, or use the Image to Editor tab.
 
-*Windows only. By irfannazril@AI.*
+*Windows, macOS, Android and iOS. By irfannazril@AI.*

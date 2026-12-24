@@ -1,11 +1,14 @@
 {
     "geode": "6.1.0",
     "gd": {
-        "win": "2.2091"
+        "win": "2.2091",
+        "mac": "2.2091",
+        "android": "2.2091",
+        "ios": "2.2091"
     },
     "id": "irfannazril.image-to-editor",
     "name": "Image to Editor",
-    "version": "v1.1.0",
+    "version": "v1.2.0",
     "developer": "irfannazril@AI",
     "description": "Turn images into editor objects with as few objects as possible.",
     "tags": ["editor", "utility"],
